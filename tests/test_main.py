@@ -2116,6 +2116,99 @@ class ServiceUnitTests(unittest.TestCase):
             )
 
 
+class ServiceInstallTests(unittest.TestCase):
+    """An installer that reports the wrong thing strands the user at login."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = pathlib.Path(tmp.name)
+        self.bin = self.dir / "bin"
+        self.bin.mkdir()
+        self.script = self.bin / "strix-battery"
+        self.script.write_text("")
+        self.unit_dir = self.dir / "unit"
+
+    def runner(self, returncode=0):
+        calls = []
+
+        def run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, returncode, "", "boom")
+
+        run.calls = calls
+        return run
+
+    def test_install_writes_the_unit_and_enables_it(self):
+        run = self.runner()
+        path = service.install_service(
+            unit_dir=self.unit_dir, which=lambda name: str(self.script), runner=run
+        )
+        self.assertEqual(path, self.unit_dir / "strix-battery.service")
+        self.assertIn(f"ExecStart={self.script} --tray", path.read_text())
+        self.assertEqual(
+            run.calls,
+            [
+                ["systemctl", "--user", "daemon-reload"],
+                ["systemctl", "--user", "enable", "--now", "strix-battery.service"],
+            ],
+        )
+
+    def test_an_existing_unit_is_overwritten(self):
+        self.unit_dir.mkdir()
+        stale = self.unit_dir / "strix-battery.service"
+        stale.write_text("# stale")
+        service.install_service(
+            unit_dir=self.unit_dir,
+            which=lambda name: str(self.script),
+            runner=self.runner(),
+        )
+        self.assertIn("ExecStart=", stale.read_text())
+
+    def test_a_script_missing_from_path_is_found_beside_the_interpreter(self):
+        command = service.resolve_tray_command(
+            which=lambda name: None, executable=str(self.bin / "python")
+        )
+        self.assertEqual(command, str(self.script))
+
+    def test_a_missing_console_script_fails_without_writing_a_unit(self):
+        self.script.unlink()
+        with self.assertRaises(service.ServiceInstallError) as caught:
+            service.install_service(
+                unit_dir=self.unit_dir,
+                which=lambda name: None,
+                executable=str(self.bin / "python"),
+                runner=self.runner(),
+            )
+        self.assertIn("uv sync", str(caught.exception))
+        self.assertFalse(self.unit_dir.exists())
+
+    def test_a_failed_systemctl_keeps_the_unit_and_names_the_manual_commands(self):
+        with self.assertRaises(service.ServiceInstallError) as caught:
+            service.install_service(
+                unit_dir=self.unit_dir,
+                which=lambda name: str(self.script),
+                runner=self.runner(returncode=1),
+            )
+        self.assertTrue(self.unit_dir.joinpath("strix-battery.service").exists())
+        self.assertIn(
+            "systemctl --user enable --now strix-battery.service",
+            str(caught.exception),
+        )
+
+    def test_a_missing_systemctl_is_reported_as_an_install_failure(self):
+        def run(cmd, **kwargs):
+            raise FileNotFoundError("systemctl")
+
+        with self.assertRaises(service.ServiceInstallError) as caught:
+            service.install_service(
+                unit_dir=self.unit_dir,
+                which=lambda name: str(self.script),
+                runner=run,
+            )
+        self.assertIn("systemctl", str(caught.exception))
+
+
 class PublicSurfaceTests(unittest.TestCase):
     """`import main` is the documented entry point; its surface must not shrink."""
 

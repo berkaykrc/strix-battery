@@ -7,8 +7,18 @@ console script and the clone live at machine-specific paths, and a wrong
 
 import os
 import pathlib
+import shutil
+import subprocess
+import sys
 
 SERVICE_NAME = "strix-battery.service"
+MANUAL_COMMANDS = (
+    f"  systemctl --user daemon-reload\n  systemctl --user enable --now {SERVICE_NAME}"
+)
+
+
+class ServiceInstallError(RuntimeError):
+    """An install that the user has to fix or finish by hand."""
 
 
 def service_unit_dir() -> pathlib.Path:
@@ -37,3 +47,52 @@ def render_service_unit(exec_start: str) -> str:
         "[Install]\n"
         "WantedBy=graphical-session.target\n"
     )
+
+
+def resolve_tray_command(*, which=shutil.which, executable: str | None = None) -> str:
+    """Find the console script. `uv run` puts it on PATH; a bare venv python does not."""
+    name = SERVICE_NAME.removesuffix(".service")
+    on_path = which(name)
+    if on_path:
+        return str(on_path)
+    sibling = pathlib.Path(executable or sys.executable).with_name(name)
+    if sibling.exists():
+        return str(sibling)
+    raise ServiceInstallError(
+        "the `strix-battery` console script was not found. "
+        "Run `uv sync` in the project, then try again."
+    )
+
+
+def install_service(
+    *,
+    unit_dir: pathlib.Path | None = None,
+    which=shutil.which,
+    executable: str | None = None,
+    runner=subprocess.run,
+) -> pathlib.Path:
+    """Write the unit and enable it. The file stays when enabling fails."""
+    command = resolve_tray_command(which=which, executable=executable)
+    target_dir = unit_dir or service_unit_dir()
+    path = target_dir / SERVICE_NAME
+    target_dir.mkdir(parents=True, exist_ok=True)
+    path.write_text(render_service_unit(command), encoding="utf-8")
+
+    for args in (
+        ["systemctl", "--user", "daemon-reload"],
+        ["systemctl", "--user", "enable", "--now", SERVICE_NAME],
+    ):
+        try:
+            result = runner(args, check=False, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise ServiceInstallError(
+                f"systemctl was not found, so the service was not enabled.\n"
+                f"The unit is at {path}. Run these by hand:\n{MANUAL_COMMANDS}"
+            ) from None
+        if result.returncode != 0:
+            reason = (result.stderr or "").strip() or f"exit code {result.returncode}"
+            raise ServiceInstallError(
+                f"systemctl failed: {reason}\n"
+                f"The unit is at {path}. Run these by hand:\n{MANUAL_COMMANDS}"
+            )
+    return path
