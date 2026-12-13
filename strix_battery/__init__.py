@@ -64,6 +64,13 @@ from .device import (
     validate_sleep_minutes,
 )
 from .icon import pil_to_qpixmap, render_tray_icon
+from .service import (
+    ServiceInstallError,
+    install_service,
+    render_service_unit,
+    resolve_tray_command,
+    service_unit_dir,
+)
 from .tray import (
     HEADSET_ICON,
     NOISE_REDUCTION_ICON,
@@ -78,6 +85,8 @@ from .tray import (
 EXIT_OK = 0
 EXIT_OFFLINE = 1
 EXIT_USAGE = 2
+# Setup is not a headset verdict, so it must not reuse 1 or 2.
+EXIT_SERVICE_FAILED = 3
 
 __all__ = [
     "ASUS_VID",
@@ -89,6 +98,7 @@ __all__ = [
     "ERROR_PERMISSION",
     "EXIT_OFFLINE",
     "EXIT_OK",
+    "EXIT_SERVICE_FAILED",
     "EXIT_USAGE",
     "HEADSET_ATTEMPTS",
     "HEADSET_CHARGING_BYTE",
@@ -127,11 +137,13 @@ __all__ = [
     "SLEEP_ICON",
     "SLEEP_PACKET_COMMAND",
     "STRIX_PIDS",
+    "ServiceInstallError",
     "StrixDevice",
     "_run_qt_app_with_sigint_shutdown",
     "build_sleep_packet",
     "decode_status",
     "headset_level_from_voltage",
+    "install_service",
     "load_discharge_curve",
     "main",
     "mv_to_percent",
@@ -140,9 +152,12 @@ __all__ = [
     "parse_discharge_curve",
     "pil_to_qpixmap",
     "render_json_status",
+    "render_service_unit",
     "render_text_status",
     "render_tray_icon",
+    "resolve_tray_command",
     "run_pyqt_tray",
+    "service_unit_dir",
     "start_tray",
     "validate_sleep_minutes",
 ]
@@ -198,6 +213,11 @@ def main():
         help="Print JSON output for Waybar or desktop panels",
     )
     parser.add_argument(
+        "--install-service",
+        action="store_true",
+        help="Install and enable a systemd user service for the tray",
+    )
+    parser.add_argument(
         "-s",
         "--set-sleep",
         type=int,
@@ -214,6 +234,17 @@ def main():
     args = parser.parse_args()
 
     device = StrixDevice()
+
+    if args.install_service:
+        try:
+            unit_path = install_service()
+        except ServiceInstallError as exc:
+            print(f"Error: {exc}")
+            sys.exit(EXIT_SERVICE_FAILED)
+        print(f"Service unit written to {unit_path}")
+        print("Enabled and started for the current session.")
+        print("Logs: journalctl --user -u strix-battery -f")
+        return
 
     if args.tray:
         start_tray(device)

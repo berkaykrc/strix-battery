@@ -2209,6 +2209,25 @@ class ServiceInstallTests(unittest.TestCase):
         self.assertIn("systemctl", str(caught.exception))
 
 
+class ServiceCliTests(unittest.TestCase):
+    """`--install-service` is setup, not a device query; its failure has its own code."""
+
+    def test_the_flag_installs_the_service_and_exits_zero(self):
+        unit = pathlib.Path("/tmp/unit/strix-battery.service")
+        with patch("strix_battery.install_service", return_value=unit):
+            code, out, _ = run_cli(["--install-service"])
+        self.assertEqual(code, 0)
+        self.assertIn(str(unit), out)
+        self.assertIn("journalctl --user -u strix-battery -f", out)
+
+    def test_an_install_failure_exits_with_code_three(self):
+        error = strix_battery.ServiceInstallError("run `uv sync` first")
+        with patch("strix_battery.install_service", side_effect=error):
+            code, out, _ = run_cli(["--install-service"])
+        self.assertEqual(code, 3)
+        self.assertIn("uv sync", out)
+
+
 class PublicSurfaceTests(unittest.TestCase):
     """`import main` is the documented entry point; its surface must not shrink."""
 

@@ -53,6 +53,7 @@ uv run strix-battery --set-sleep 30
 uv run strix-battery --noise-reduction on
 uv run strix-battery --noise-reduction off
 uv run strix-battery --tray
+uv run strix-battery --install-service
 ```
 
 `uv run` executes the command with the project's dependencies. You do not need to run `uv build` for normal local use.
@@ -64,6 +65,32 @@ uv run python main.py --json
 ```
 
 `--set-sleep 0` disables automatic shutdown. The maximum value is 1092 minutes because the HID packet uses a 16-bit seconds field.
+
+### Running as a systemd user service
+
+`--install-service` writes `~/.config/systemd/user/strix-battery.service` and
+enables it for the current session, so the tray starts with the desktop and no
+terminal stays open:
+
+```bash
+uv run strix-battery --install-service
+systemctl --user status strix-battery
+journalctl --user -u strix-battery -f
+```
+
+The unit starts after `graphical-session.target`, stops with the session, and
+restarts the tray if it dies. Remove it with:
+
+```bash
+systemctl --user disable --now strix-battery
+rm ~/.config/systemd/user/strix-battery.service
+```
+
+A failed install exits with code 3. When only the `systemctl` step failed, the
+unit stays on disk and the message prints the two commands to run by hand. On a
+desktop that never reaches `graphical-session.target`, replace both
+`graphical-session.target` lines with `default.target`, or add an XDG autostart
+entry under `~/.config/autostart/` instead.
 
 ### Exit codes and JSON output
 
