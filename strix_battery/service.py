@@ -29,8 +29,18 @@ def service_unit_dir() -> pathlib.Path:
 
 
 def render_service_unit(exec_start: str) -> str:
-    """Render the unit text. systemd splits ExecStart on spaces unless quoted."""
-    binary = f'"{exec_start}"' if " " in exec_start else exec_start
+    """Render the unit text.
+
+    systemd expands `%` and `$` even inside an ExecStart path, so a clone
+    directory named `100%` or `$build` would silently rewrite the command and
+    the tray would never start. Escape them, always quote the binary, and
+    refuse a newline that could inject a second directive.
+    """
+    if "\n" in exec_start or "\r" in exec_start:
+        raise ServiceInstallError(
+            "the tray command contains a newline; refusing to write the unit"
+        )
+    quoted = exec_start.replace("%", "%%").replace("$", "$$").replace('"', '\\"')
     return (
         "[Unit]\n"
         "Description=ASUS ROG Strix Go 2.4 battery tray\n"
@@ -39,7 +49,7 @@ def render_service_unit(exec_start: str) -> str:
         "\n"
         "[Service]\n"
         "Type=exec\n"
-        f"ExecStart={binary} --tray\n"
+        f'ExecStart="{quoted}" --tray\n'
         "Restart=on-failure\n"
         "RestartSec=3\n"
         "TimeoutStopSec=5\n"
@@ -73,10 +83,18 @@ def install_service(
 ) -> pathlib.Path:
     """Write the unit and enable it. The file stays when enabling fails."""
     command = resolve_tray_command(which=which, executable=executable)
-    target_dir = unit_dir or service_unit_dir()
+    try:
+        target_dir = unit_dir or service_unit_dir()
+    except RuntimeError as exc:
+        raise ServiceInstallError(
+            f"could not find a systemd user directory: {exc}"
+        ) from exc
     path = target_dir / SERVICE_NAME
-    target_dir.mkdir(parents=True, exist_ok=True)
-    path.write_text(render_service_unit(command), encoding="utf-8")
+    try:
+        target_dir.mkdir(parents=True, exist_ok=True)
+        path.write_text(render_service_unit(command), encoding="utf-8")
+    except OSError as exc:
+        raise ServiceInstallError(f"could not write the unit to {path}: {exc}") from exc
 
     for args in (
         ["systemctl", "--user", "daemon-reload"],
@@ -84,10 +102,11 @@ def install_service(
     ):
         try:
             result = runner(args, check=False, capture_output=True, text=True)
-        except FileNotFoundError:
+        except OSError as exc:
             raise ServiceInstallError(
-                f"systemctl was not found, so the service was not enabled.\n"
-                f"The unit is at {path}. Run these by hand:\n{MANUAL_COMMANDS}"
+                f"systemctl could not be run ({exc}), so the service was not "
+                f"enabled.\nThe unit is at {path}. Run these by hand:\n"
+                f"{MANUAL_COMMANDS}"
             ) from None
         if result.returncode != 0:
             reason = (result.stderr or "").strip() or f"exit code {result.returncode}"

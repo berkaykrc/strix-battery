@@ -2086,11 +2086,23 @@ class ServiceUnitTests(unittest.TestCase):
         self.assertIn("Restart=on-failure", unit)
         self.assertIn("RestartSec=3", unit)
         self.assertIn("TimeoutStopSec=5", unit)
-        self.assertIn("ExecStart=/opt/strix/.venv/bin/strix-battery --tray", unit)
+        self.assertIn('ExecStart="/opt/strix/.venv/bin/strix-battery" --tray', unit)
 
     def test_a_path_with_a_space_is_quoted_so_systemd_keeps_it_whole(self):
         unit = service.render_service_unit("/home/a b/.venv/bin/strix-battery")
         self.assertIn('ExecStart="/home/a b/.venv/bin/strix-battery" --tray', unit)
+
+    def test_a_percent_in_the_path_is_escaped_not_expanded(self):
+        unit = service.render_service_unit("/home/100%/bin/strix-battery")
+        self.assertIn('ExecStart="/home/100%%/bin/strix-battery" --tray', unit)
+
+    def test_a_dollar_in_the_path_is_escaped_not_expanded(self):
+        unit = service.render_service_unit("/home/$build/bin/strix-battery")
+        self.assertIn('ExecStart="/home/$$build/bin/strix-battery" --tray', unit)
+
+    def test_a_newline_in_the_path_is_rejected(self):
+        with self.assertRaises(service.ServiceInstallError):
+            service.render_service_unit("/home/x\nExecStart=/bin/true")
 
     def test_the_unit_lives_under_xdg_config_home(self):
         with (
@@ -2145,7 +2157,7 @@ class ServiceInstallTests(unittest.TestCase):
             unit_dir=self.unit_dir, which=lambda name: str(self.script), runner=run
         )
         self.assertEqual(path, self.unit_dir / "strix-battery.service")
-        self.assertIn(f"ExecStart={self.script} --tray", path.read_text())
+        self.assertIn(f'ExecStart="{self.script}" --tray', path.read_text())
         self.assertEqual(
             run.calls,
             [
@@ -2207,6 +2219,17 @@ class ServiceInstallTests(unittest.TestCase):
                 runner=run,
             )
         self.assertIn("systemctl", str(caught.exception))
+
+    def test_an_unwritable_unit_directory_is_reported_as_an_install_failure(self):
+        blocked = self.dir / "blocked"
+        blocked.write_text("")
+        with self.assertRaises(service.ServiceInstallError) as caught:
+            service.install_service(
+                unit_dir=blocked,
+                which=lambda name: str(self.script),
+                runner=self.runner(),
+            )
+        self.assertIn("could not write", str(caught.exception))
 
 
 class ServiceCliTests(unittest.TestCase):
