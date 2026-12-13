@@ -40,8 +40,6 @@ exclude = ["docs"]
 # py3.12 idioms, bug-prone patterns, simplifications, Ruff-specific rules.
 # N is out: the Qt/PyQt API the fakes mirror (setText, setCheckable, ...)
 # is camelCase by design, and flagging it would fight the toolkit.
-# C is out: render_tray_icon is long because drawing is verbose, not
-# because it branches; splitting it would scatter one picture over helpers.
 # E501 is out: the formatter owns code layout, and it cannot split long
 # string literals (packet bytes, help texts). Line length stays a matter
 # of review judgment, not a gate.

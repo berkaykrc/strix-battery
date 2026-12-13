@@ -535,6 +535,10 @@ class FakeQtWidget(metaclass=_PermissiveType):
     def __getattr__(self, name):
         return FakeQtWidget()
 
+    def isNull(self):
+        # A permissive fake stands in for a loaded widget, so never null.
+        return False
+
 
 class FakeQApplication(FakeQtWidget):
     """Just enough QApplication for the guard and for `update_state` to run."""
@@ -1543,7 +1547,7 @@ class BundledTrayIconTests(unittest.TestCase):
     """The tray icon comes from bundled files, one per headset step."""
 
     def test_each_step_and_charging_state_maps_to_its_own_file(self):
-        for level in (10, 25, 50, 75, 100):
+        for level in icon._LEVELS:
             for charging in (False, True):
                 with self.subTest(level=level, charging=charging):
                     path = icon._icon_path(level, charging, True)
@@ -1552,13 +1556,104 @@ class BundledTrayIconTests(unittest.TestCase):
                     self.assertEqual(path.name, f"level-{level}{suffix}.png")
 
     def test_disconnected_maps_to_the_disconnected_file(self):
-        path = icon._icon_path(0, False, False)
-        self.assertEqual(path.name, "disconnected.png")
-        self.assertTrue(path.is_file(), path)
+        for percentage, charging in ((0, False), (62, True), (100, True)):
+            with self.subTest(percentage=percentage, charging=charging):
+                path = icon._icon_path(percentage, charging, False)
+                self.assertEqual(path.name, "disconnected.png")
+                self.assertTrue(path.is_file(), path)
 
     def test_an_unsupported_connected_percent_is_rejected(self):
         with self.assertRaises(ValueError):
             icon._icon_path(62, False, True)
+
+    def test_the_files_have_distinct_contents(self):
+        paths = [
+            icon._icon_path(level, charging, True)
+            for level in icon._LEVELS
+            for charging in (False, True)
+        ]
+        paths.append(icon._icon_path(0, False, False))
+        self.assertEqual(
+            len({path.read_bytes() for path in paths}), 2 * len(icon._LEVELS) + 1
+        )
+
+    def test_tray_icon_pixmap_loads_the_bundled_file_as_a_string_path(self):
+        seen = []
+
+        class RecordingPixmap:
+            def __init__(self, path):
+                seen.append(path)
+
+            def isNull(self):
+                return False
+
+        qtgui = ModuleType("PyQt6.QtGui")
+        qtgui.QPixmap = RecordingPixmap
+        package = ModuleType("PyQt6")
+        package.__path__ = []
+        with patch.dict("sys.modules", {"PyQt6": package, "PyQt6.QtGui": qtgui}):
+            icon.tray_icon_pixmap(50, True, True)
+        self.assertEqual(len(seen), 1)
+        self.assertIsInstance(seen[0], str)
+        self.assertTrue(seen[0].endswith("level-50-charging.png"), seen[0])
+
+    def test_a_missing_bundled_file_is_rejected(self):
+        # A step added to HEADSET_LEVEL_STEPS without its PNG must fail here,
+        # not surface later as a silently blank tray icon.
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(icon, "_ICONS", pathlib.Path(tmp)),
+            self.assertRaises(FileNotFoundError),
+        ):
+            icon._icon_path(50, False, True)
+
+    def test_a_null_pixmap_is_rejected(self):
+        # QPixmap(path) does not raise for an unloadable file; it returns a
+        # null pixmap. Accepting it would blank the tray icon silently.
+        class NullPixmap:
+            def __init__(self, path):
+                pass
+
+            def isNull(self):
+                return True
+
+        qtgui = ModuleType("PyQt6.QtGui")
+        qtgui.QPixmap = NullPixmap
+        package = ModuleType("PyQt6")
+        package.__path__ = []
+        with (
+            patch.dict("sys.modules", {"PyQt6": package, "PyQt6.QtGui": qtgui}),
+            self.assertRaises(RuntimeError),
+        ):
+            icon.tray_icon_pixmap(50, False, True)
+
+    def test_tray_falls_back_to_the_disconnected_icon_for_an_unknown_step(self):
+        install_fake_pyqt6(self, tray_available=True, permissive=True)
+        device = StrixDevice()
+        online = {
+            "percentage": 62,
+            "voltage": 3904,
+            "charging": True,
+            "sleep_min": 30,
+            "path": "/dev/hidraw3",
+        }
+        calls = []
+        real_icon = tray.tray_icon_pixmap
+
+        def recording_icon(percentage, charging, connected):
+            calls.append((percentage, charging, connected))
+            return real_icon(percentage, charging, connected)
+
+        with (
+            patch.object(device, "query", return_value=online),
+            patch.object(tray, "tray_icon_pixmap", recording_icon),
+            self.assertRaises(SystemExit),
+        ):
+            run_pyqt_tray(device)
+        tray_icon = RecordingTrayIcon.instances[-1]
+        self.assertTrue(tray_icon.shown)
+        self.assertIn("62%", tray_icon.tooltip)
+        self.assertEqual(calls, [(62, True, True), (0, False, False)])
 
 
 class QtSignalShutdownTests(unittest.TestCase):

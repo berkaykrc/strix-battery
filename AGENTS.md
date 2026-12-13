@@ -6,7 +6,7 @@ Applies to every contributor here, human or agent: user instructions
 ## Stack
 
 - Python 3.12 (`requires-python = ">=3.12"`), Linux only (hidraw ioctls).
-- Runtime deps: `pillow`, `pyqt6`. There are no extras: PyQt6 is the only
+- Runtime deps: `pyqt6`. There are no extras: PyQt6 is the only
   tray backend, so `uv sync` is the whole install.
 - Dev tools live in the `dev` dependency group: `ruff`, `ty`.
 
@@ -62,8 +62,6 @@ These were argued once so they don't get re-argued per change:
 - Ruff `N` (pep8-naming) is off: the Qt/PyQt API the code and its fakes
   mirror (`setText`, `setCheckable`, `QAction`, ...) is camelCase by
   design. Flagging it would fight the toolkit.
-- Ruff `C901` is off: `render_tray_icon` is long because drawing is
-  verbose, not because it branches.
 - Ruff `E501` is off: the formatter owns code layout and cannot split
   long string literals (packet bytes, help texts). Length stays a review
   judgment, not a gate.

@@ -138,7 +138,12 @@ def run_pyqt_tray(device: StrixDevice):
                 f"{'On' if device.noise_reduction else 'Off'}"
             )
             tooltip = f"ROG Strix Go 2.4: {pct}% ({power_status})\nVoltage: {v} mV\nSleep timer: {slp} min"
-            qpix = tray_icon_pixmap(pct, chg, connected=True)
+            try:
+                qpix = tray_icon_pixmap(pct, chg, connected=True)
+            except (FileNotFoundError, RuntimeError, ValueError):
+                # An unknown step or an unloadable picture must not kill
+                # the tray; the tooltip above still shows the true values.
+                qpix = tray_icon_pixmap(0, False, connected=False)
         else:
             message = offline_message(device.last_error)
             status_action.setText(f"{HEADSET_ICON} {message}")
