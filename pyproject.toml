@@ -5,7 +5,6 @@ description = "Linux battery and sleep manager for the ASUS ROG Strix Go 2.4 hea
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
-    "pillow>=13.0.0",
     "pyqt6>=6.11.0",
 ]
 
@@ -26,6 +25,9 @@ build-backend = "setuptools.build_meta"
 # The package keeps every module off the top level of site-packages; a generic
 # `main` there collides with any other tool that ships one.
 packages = ["strix_battery"]
+
+[tool.setuptools.package-data]
+strix_battery = ["icons/*.png"]
 
 [tool.ruff]
 target-version = "py312"
