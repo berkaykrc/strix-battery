@@ -2096,13 +2096,19 @@ class ServiceUnitTests(unittest.TestCase):
         unit = service.render_service_unit("/home/100%/bin/strix-battery")
         self.assertIn('ExecStart="/home/100%%/bin/strix-battery" --tray', unit)
 
-    def test_a_dollar_in_the_path_is_escaped_not_expanded(self):
+    def test_a_dollar_in_the_path_is_kept_literal(self):
+        # systemd does not expand $ in the executable token; doubling it makes
+        # the path wrong. Verified with a live transient unit.
         unit = service.render_service_unit("/home/$build/bin/strix-battery")
-        self.assertIn('ExecStart="/home/$$build/bin/strix-battery" --tray', unit)
+        self.assertIn('ExecStart="/home/$build/bin/strix-battery" --tray', unit)
 
-    def test_a_newline_in_the_path_is_rejected(self):
-        with self.assertRaises(service.ServiceInstallError):
-            service.render_service_unit("/home/x\nExecStart=/bin/true")
+    def test_path_characters_systemd_refuses_are_rejected(self):
+        for bad in ['"', "'", "\\", "\t", "\n"]:
+            with (
+                self.subTest(char=bad),
+                self.assertRaises(service.ServiceInstallError),
+            ):
+                service.render_service_unit(f"/home/a{bad}b/strix-battery")
 
     def test_the_unit_lives_under_xdg_config_home(self):
         with (

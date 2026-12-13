@@ -31,16 +31,19 @@ def service_unit_dir() -> pathlib.Path:
 def render_service_unit(exec_start: str) -> str:
     """Render the unit text.
 
-    systemd expands `%` and `$` even inside an ExecStart path, so a clone
-    directory named `100%` or `$build` would silently rewrite the command and
-    the tray would never start. Escape them, always quote the binary, and
-    refuse a newline that could inject a second directive.
+    systemd expands `%` inside an ExecStart path, so a clone directory named
+    `100%` would silently rewrite the command and the tray would never start.
+    Escape it, always quote the binary for spaces, and refuse the characters
+    systemd calls "special" in an executable path (quotes, backslash, control
+    characters); those produce a unit that never starts.
     """
-    if "\n" in exec_start or "\r" in exec_start:
-        raise ServiceInstallError(
-            "the tray command contains a newline; refusing to write the unit"
-        )
-    quoted = exec_start.replace("%", "%%").replace("$", "$$").replace('"', '\\"')
+    for char in exec_start:
+        if char in "\"'\\" or ord(char) < 0x20:
+            raise ServiceInstallError(
+                f"the tray path contains {char!r}, which systemd refuses in "
+                "ExecStart; refusing to write the unit"
+            )
+    quoted = exec_start.replace("%", "%%")
     return (
         "[Unit]\n"
         "Description=ASUS ROG Strix Go 2.4 battery tray\n"
