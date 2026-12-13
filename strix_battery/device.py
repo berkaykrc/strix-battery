@@ -173,6 +173,10 @@ def headset_level_from_voltage(mv: int, charging: bool = False) -> int:
     millivolt floor as the guard. Keeping this separate from ``mv_to_percent``
     leaves the user's calibrated discharge curve untouched.
 
+    Armoury Crate's panel is damped: it holds the last value it showed while
+    the cable goes in or out. This function reports the live frame instead, so
+    its number can differ from the panel's during those transitions.
+
     While charging, the charger lifts the pack by about 160 mV below the CV
     plateau (4100 mV); remove that lift first so plugging the cable does not
     jump the level up a step. At or above the plateau the pack is full and the
