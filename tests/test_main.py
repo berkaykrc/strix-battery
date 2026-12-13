@@ -2223,6 +2223,16 @@ class ServiceInstallTests(unittest.TestCase):
                 which=lambda name: None, executable=str(self.bin / "python")
             )
 
+    def test_without_a_unit_dir_the_resolved_directory_is_used(self):
+        with patch(
+            "strix_battery.service.service_unit_dir", return_value=self.unit_dir
+        ):
+            path = service.install_service(
+                which=lambda name: str(self.script), runner=self.runner()
+            )
+        self.assertEqual(path, self.unit_dir / "strix-battery.service")
+        self.assertTrue(path.exists())
+
     def test_the_unit_replaces_the_target_in_one_step(self):
         with patch("strix_battery.service.os.replace") as replace:
             service.install_service(
