@@ -119,8 +119,7 @@ class PackageLayoutTests(unittest.TestCase):
             "noise_reduction_state_path",
             "offline_message",
             "parse_discharge_curve",
-            "pil_to_qpixmap",
-            "render_tray_icon",
+            "tray_icon_pixmap",
             "run_pyqt_tray",
             "start_tray",
             "validate_sleep_minutes",
@@ -509,8 +508,8 @@ class PermissionHintTests(unittest.TestCase):
 class _PermissiveType(type):
     """Lets the fake classes answer class-level attribute access.
 
-    `pil_to_qpixmap` does `QImage.Format.Format_RGBA8888`, which is a lookup on
-    the class, not an instance, so instance `__getattr__` cannot help.
+    Production code may look up an attribute on the class, not an instance,
+    so instance `__getattr__` cannot help.
     """
 
     def __getattr__(cls, name):
@@ -1527,8 +1526,7 @@ class TrayLayerTests(unittest.TestCase):
     def test_the_tray_lives_in_its_own_modules(self):
         self.assertIs(main.run_pyqt_tray, tray.run_pyqt_tray)
         self.assertIs(main.start_tray, tray.start_tray)
-        self.assertIs(main.render_tray_icon, icon.render_tray_icon)
-        self.assertIs(main.pil_to_qpixmap, icon.pil_to_qpixmap)
+        self.assertIs(main.tray_icon_pixmap, icon.tray_icon_pixmap)
 
     def test_a_patched_signal_reaches_the_shutdown_helper(self):
         # `patch("strix_battery.tray.signal", fake)` rebinds a name in main's namespace. Once
@@ -1539,6 +1537,28 @@ class TrayLayerTests(unittest.TestCase):
         self.assertTrue(
             controller.registrations, "the fake signal module was never installed"
         )
+
+
+class BundledTrayIconTests(unittest.TestCase):
+    """The tray icon comes from bundled files, one per headset step."""
+
+    def test_each_step_and_charging_state_maps_to_its_own_file(self):
+        for level in (10, 25, 50, 75, 100):
+            for charging in (False, True):
+                with self.subTest(level=level, charging=charging):
+                    path = icon._icon_path(level, charging, True)
+                    self.assertTrue(path.is_file(), path)
+                    suffix = "-charging" if charging else ""
+                    self.assertEqual(path.name, f"level-{level}{suffix}.png")
+
+    def test_disconnected_maps_to_the_disconnected_file(self):
+        path = icon._icon_path(0, False, False)
+        self.assertEqual(path.name, "disconnected.png")
+        self.assertTrue(path.is_file(), path)
+
+    def test_an_unsupported_connected_percent_is_rejected(self):
+        with self.assertRaises(ValueError):
+            icon._icon_path(62, False, True)
 
 
 class QtSignalShutdownTests(unittest.TestCase):
@@ -2335,8 +2355,7 @@ class PublicSurfaceTests(unittest.TestCase):
             "noise_reduction_state_path",
             "offline_message",
             "parse_discharge_curve",
-            "pil_to_qpixmap",
-            "render_tray_icon",
+            "tray_icon_pixmap",
             "run_pyqt_tray",
             "start_tray",
             "validate_sleep_minutes",

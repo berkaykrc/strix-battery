@@ -63,7 +63,7 @@ from .device import (
     offline_message,
     validate_sleep_minutes,
 )
-from .icon import pil_to_qpixmap, render_tray_icon
+from .icon import tray_icon_pixmap
 from .service import (
     ServiceInstallError,
     install_service,
@@ -150,15 +150,14 @@ __all__ = [
     "noise_reduction_state_path",
     "offline_message",
     "parse_discharge_curve",
-    "pil_to_qpixmap",
     "render_json_status",
     "render_service_unit",
     "render_text_status",
-    "render_tray_icon",
     "resolve_tray_command",
     "run_pyqt_tray",
     "service_unit_dir",
     "start_tray",
+    "tray_icon_pixmap",
     "validate_sleep_minutes",
 ]
 

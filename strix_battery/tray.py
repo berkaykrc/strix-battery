@@ -3,7 +3,7 @@ import signal
 import sys
 
 from .device import StrixDevice, offline_message
-from .icon import pil_to_qpixmap, render_tray_icon
+from .icon import tray_icon_pixmap
 
 # Tray glyphs as ASCII escapes so the source stays copy-pasteable and greppable.
 HEADSET_ICON = "\U0001f3a7"
@@ -17,7 +17,7 @@ NOISE_REDUCTION_ICON = "\U0001f507"
 PYQT6_MISSING_HINT = (
     "\nError: 'PyQt6' is required for tray mode.\n"
     "Install it by running:\n"
-    "  uv add PyQt6 pillow\n"
+    "  uv add PyQt6\n"
 )
 
 PYQT6_UNUSABLE_HINT = (
@@ -138,7 +138,7 @@ def run_pyqt_tray(device: StrixDevice):
                 f"{'On' if device.noise_reduction else 'Off'}"
             )
             tooltip = f"ROG Strix Go 2.4: {pct}% ({power_status})\nVoltage: {v} mV\nSleep timer: {slp} min"
-            icon_img = render_tray_icon(pct, chg, connected=True)
+            qpix = tray_icon_pixmap(pct, chg, connected=True)
         else:
             message = offline_message(device.last_error)
             status_action.setText(f"{HEADSET_ICON} {message}")
@@ -148,9 +148,8 @@ def run_pyqt_tray(device: StrixDevice):
                 f"{'On' if device.noise_reduction else 'Off'}"
             )
             tooltip = message
-            icon_img = render_tray_icon(0, False, connected=False)
+            qpix = tray_icon_pixmap(0, False, connected=False)
 
-        qpix = pil_to_qpixmap(icon_img)
         tray.setIcon(QIcon(qpix))
         tray.setToolTip(tooltip)
 
