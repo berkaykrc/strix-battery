@@ -31,7 +31,7 @@ from main import (
     start_tray,
     validate_sleep_minutes,
 )
-from strix_battery import battery, device, icon, tray
+from strix_battery import battery, device, icon, service, tray
 
 
 class PackagingConfigTests(unittest.TestCase):
@@ -2072,6 +2072,48 @@ class QtNoiseReductionMenuTests(unittest.TestCase):
             )
             toggle.triggered.emit(False)
         setter.assert_called_once_with(True)
+
+
+class ServiceUnitTests(unittest.TestCase):
+    """The unit text and its path are what a typo would break silently."""
+
+    def test_the_unit_starts_the_tray_after_the_graphical_session(self):
+        unit = service.render_service_unit("/opt/strix/.venv/bin/strix-battery")
+        self.assertIn("After=graphical-session.target", unit)
+        self.assertIn("PartOf=graphical-session.target", unit)
+        self.assertIn("WantedBy=graphical-session.target", unit)
+        self.assertIn("Type=exec", unit)
+        self.assertIn("Restart=on-failure", unit)
+        self.assertIn("RestartSec=3", unit)
+        self.assertIn("TimeoutStopSec=5", unit)
+        self.assertIn("ExecStart=/opt/strix/.venv/bin/strix-battery --tray", unit)
+
+    def test_a_path_with_a_space_is_quoted_so_systemd_keeps_it_whole(self):
+        unit = service.render_service_unit("/home/a b/.venv/bin/strix-battery")
+        self.assertIn('ExecStart="/home/a b/.venv/bin/strix-battery" --tray', unit)
+
+    def test_the_unit_lives_under_xdg_config_home(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.dict(os.environ, {"XDG_CONFIG_HOME": d}, clear=False),
+        ):
+            self.assertEqual(
+                service.service_unit_dir(), pathlib.Path(d) / "systemd" / "user"
+            )
+
+    def test_an_empty_xdg_config_home_falls_back_to_dot_config(self):
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}, clear=False),
+            patch(
+                "strix_battery.service.pathlib.Path.home",
+                return_value=pathlib.Path(d),
+            ),
+        ):
+            self.assertEqual(
+                service.service_unit_dir(),
+                pathlib.Path(d) / ".config" / "systemd" / "user",
+            )
 
 
 class PublicSurfaceTests(unittest.TestCase):
