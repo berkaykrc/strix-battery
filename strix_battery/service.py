@@ -5,6 +5,7 @@ console script and the clone live at machine-specific paths, and a wrong
 `ExecStart` fails only at the next login, with no output to read.
 """
 
+import contextlib
 import os
 import pathlib
 import shutil
@@ -22,9 +23,11 @@ class ServiceInstallError(RuntimeError):
 
 
 def service_unit_dir() -> pathlib.Path:
-    """Where the user unit goes. An empty XDG_CONFIG_HOME counts as unset."""
+    """Where the user unit goes. A relative XDG_CONFIG_HOME is invalid per XDG."""
     config_home = os.environ.get("XDG_CONFIG_HOME", "").strip()
-    base = pathlib.Path(config_home) if config_home else pathlib.Path.home() / ".config"
+    base = pathlib.Path.home() / ".config"
+    if config_home and pathlib.Path(config_home).is_absolute():
+        base = pathlib.Path(config_home)
     return base / "systemd" / "user"
 
 
@@ -62,15 +65,31 @@ def render_service_unit(exec_start: str) -> str:
     )
 
 
+def _usable_executable(candidate: str) -> str | None:
+    """Return the absolute path only when systemd could execute it."""
+    path = pathlib.Path(candidate)
+    if path.is_file() and os.access(path, os.X_OK):
+        return str(path.absolute())
+    return None
+
+
 def resolve_tray_command(*, which=shutil.which, executable: str | None = None) -> str:
-    """Find the console script. `uv run` puts it on PATH; a bare venv python does not."""
+    """Find an absolute, executable console script.
+
+    `uv run` puts the script on PATH; a bare venv python does not, so the
+    interpreter's directory is the fallback. systemd never resolves a relative
+    ExecStart and never runs a path without the execute bit.
+    """
     name = SERVICE_NAME.removesuffix(".service")
     on_path = which(name)
     if on_path:
-        return str(on_path)
+        usable = _usable_executable(str(on_path))
+        if usable:
+            return usable
     sibling = pathlib.Path(executable or sys.executable).with_name(name)
-    if sibling.exists():
-        return str(sibling)
+    usable = _usable_executable(str(sibling))
+    if usable:
+        return usable
     raise ServiceInstallError(
         "the `strix-battery` console script was not found. "
         "Run `uv sync` in the project, then try again."
@@ -93,10 +112,16 @@ def install_service(
             f"could not find a systemd user directory: {exc}"
         ) from exc
     path = target_dir / SERVICE_NAME
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_service_unit(command), encoding="utf-8")
+        tmp.write_text(render_service_unit(command), encoding="utf-8")
+        os.replace(tmp, path)
     except OSError as exc:
+        # A half-written unit would fail only at the next login, where the
+        # error is invisible; keep the old file and report the cause.
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
         raise ServiceInstallError(f"could not write the unit to {path}: {exc}") from exc
 
     for args in (

@@ -68,9 +68,10 @@ uv run python main.py --json
 
 ### Running as a systemd user service
 
-`--install-service` writes `~/.config/systemd/user/strix-battery.service` and
-enables it for the current session, so the tray starts with the desktop and no
-terminal stays open:
+`--install-service` writes
+`$XDG_CONFIG_HOME/systemd/user/strix-battery.service` (default
+`~/.config/systemd/user/strix-battery.service`) and enables it for the current
+session, so the tray starts with the desktop and no terminal stays open:
 
 ```bash
 uv run strix-battery --install-service
@@ -102,6 +103,7 @@ reads `$?` after the command finishes. It is the same in text and `--json` mode:
 | 0    | Reported successfully |
 | 1    | Headset offline / out of range (also what an offline `--json` reports) |
 | 2    | Bad usage, e.g. a `--set-sleep` value out of range |
+| 3    | Service install failed (setup commands only) |
 
 `--json` prints exactly one line to stdout. Online:
 

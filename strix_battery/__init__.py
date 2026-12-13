@@ -233,8 +233,6 @@ def main():
     )
     args = parser.parse_args()
 
-    device = StrixDevice()
-
     if args.install_service:
         try:
             unit_path = install_service()
@@ -245,6 +243,8 @@ def main():
         print("Enabled and started for the current session.")
         print("Logs: journalctl --user -u strix-battery -f")
         return
+
+    device = StrixDevice()
 
     if args.tray:
         start_tray(device)

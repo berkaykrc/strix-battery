@@ -2133,6 +2133,21 @@ class ServiceUnitTests(unittest.TestCase):
                 pathlib.Path(d) / ".config" / "systemd" / "user",
             )
 
+    def test_a_relative_xdg_config_home_is_ignored(self):
+        # The XDG spec says a relative value is invalid; systemd never reads it.
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.dict(os.environ, {"XDG_CONFIG_HOME": "relative/path"}, clear=False),
+            patch(
+                "strix_battery.service.pathlib.Path.home",
+                return_value=pathlib.Path(d),
+            ),
+        ):
+            self.assertEqual(
+                service.service_unit_dir(),
+                pathlib.Path(d) / ".config" / "systemd" / "user",
+            )
+
 
 class ServiceInstallTests(unittest.TestCase):
     """An installer that reports the wrong thing strands the user at login."""
@@ -2145,6 +2160,7 @@ class ServiceInstallTests(unittest.TestCase):
         self.bin.mkdir()
         self.script = self.bin / "strix-battery"
         self.script.write_text("")
+        self.script.chmod(0o755)
         self.unit_dir = self.dir / "unit"
 
     def runner(self, returncode=0):
@@ -2188,6 +2204,44 @@ class ServiceInstallTests(unittest.TestCase):
             which=lambda name: None, executable=str(self.bin / "python")
         )
         self.assertEqual(command, str(self.script))
+
+    def test_a_relative_path_result_is_made_absolute(self):
+        # systemd rejects a relative ExecStart; a relative PATH entry must not
+        # leak into the unit.
+        with patch.object(service.pathlib.Path, "cwd", return_value=self.dir):
+            command = service.resolve_tray_command(
+                which=lambda name: "bin/strix-battery",
+                executable=str(self.bin / "python"),
+            )
+        self.assertEqual(command, str(self.script))
+        self.assertTrue(pathlib.Path(command).is_absolute())
+
+    def test_a_non_executable_sibling_is_not_used(self):
+        self.script.chmod(0o644)
+        with self.assertRaises(service.ServiceInstallError):
+            service.resolve_tray_command(
+                which=lambda name: None, executable=str(self.bin / "python")
+            )
+
+    def test_the_unit_replaces_the_target_in_one_step(self):
+        with patch("strix_battery.service.os.replace") as replace:
+            service.install_service(
+                unit_dir=self.unit_dir,
+                which=lambda name: str(self.script),
+                runner=self.runner(),
+            )
+        replace.assert_called_once()
+
+    def test_a_unit_path_that_is_a_directory_is_reported(self):
+        self.unit_dir.mkdir()
+        (self.unit_dir / "strix-battery.service").mkdir()
+        with self.assertRaises(service.ServiceInstallError) as caught:
+            service.install_service(
+                unit_dir=self.unit_dir,
+                which=lambda name: str(self.script),
+                runner=self.runner(),
+            )
+        self.assertIn("could not write", str(caught.exception))
 
     def test_a_missing_console_script_fails_without_writing_a_unit(self):
         self.script.unlink()
@@ -2255,6 +2309,25 @@ class ServiceCliTests(unittest.TestCase):
             code, out, _ = run_cli(["--install-service"])
         self.assertEqual(code, 3)
         self.assertIn("uv sync", out)
+
+    def test_the_install_flag_does_not_construct_the_device(self):
+        unit = pathlib.Path("/tmp/unit/strix-battery.service")
+        out = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["strix-battery", "--install-service"]),
+            patch("strix_battery.install_service", return_value=unit),
+            patch(
+                "strix_battery.StrixDevice",
+                side_effect=AssertionError("device built before install"),
+            ),
+            contextlib.redirect_stdout(out),
+        ):
+            try:
+                main.main()
+                code = 0
+            except SystemExit as exc:
+                code = exc.code
+        self.assertEqual(code, 0)
 
 
 class PublicSurfaceTests(unittest.TestCase):
